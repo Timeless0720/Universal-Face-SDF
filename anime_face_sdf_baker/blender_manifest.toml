@@ -1,0 +1,30 @@
+schema_version = "1.0.0"
+
+id = "anime_face_sdf_baker"
+version = "1.1.0"
+name = "Anime Face SDF Baker"
+tagline = "Auto 16-bit anime face SDF baker, viewport editor & shader"
+maintainer = "Timeless0720"
+type = "add-on"
+
+website = "https://github.com/Timeless0720/Universal-Face-SDF"
+
+tags = ["Render", "Material", "Lighting"]
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+files = "Save and load baked 16-bit PNG SDF face textures to disk"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/*.zip",
+  "*.pyc",
+  "/.git/",
+  "/.DS_Store",
+]
