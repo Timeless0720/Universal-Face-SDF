@@ -28,17 +28,28 @@ SDF_UV_MIRROR_NAME = "SDF_UVMirror"
 # =============================================================================
 # Extension Preferences & Compliant Output Path Resolution
 # =============================================================================
+def _on_pref_lang_update(self, context):
+    try:
+        sc = getattr(context, "scene", None)
+        if sc is not None and hasattr(sc, "afsb_ui_lang") and sc.afsb_ui_lang != self.ui_language:
+            sc.afsb_ui_lang = self.ui_language
+    except Exception:
+        pass
+    translations.sync_global_translations()
+
+
 class AFSB_AddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __package__
 
     ui_language: bpy.props.EnumProperty(
         name="UI Language",
         items=[
-            ("AUTO", "Auto (Follow Blender)", "Automatically match Blender's interface language"),
-            ("EN", "English", "Force English UI"),
+            ("AUTO", "Auto / 自动", "Automatically match Blender's interface language"),
+            ("EN", "English\u200b", "Force English UI"),
             ("ZH", "简体中文", "强制使用简体中文界面"),
         ],
         default="AUTO",
+        update=_on_pref_lang_update,
     )
 
     sdf_output_dir: bpy.props.StringProperty(
@@ -51,14 +62,15 @@ class AFSB_AddonPreferences(bpy.types.AddonPreferences):
     def draw(self, context):
         from .translations import tr
         layout = self.layout
-        layout.label(text=tr("Zero-dependency 16-bit anime face SDF baker (NumPy built-in)."), icon="SHADERFX")
-        layout.prop(self, "ui_language", text=tr("UI Language", "界面语言"))
-        layout.prop(self, "sdf_output_dir", text=tr("SDF Texture Output Directory", "SDF 贴图保存目录"))
+        layout.label(text=tr("Zero-dependency 16-bit anime face SDF baker (NumPy built-in)."), icon="SHADERFX", translate=False)
+        layout.prop(self, "ui_language", text=tr("UI Language", "界面语言"), translate=False)
+        layout.prop(self, "sdf_output_dir", text=tr("SDF Texture Output Directory", "SDF 贴图保存目录"), translate=False)
         row = layout.row()
         row.scale_y = 0.85
         row.label(
             text=f"{tr('Current Active Save Directory:')} {get_sdf_dir()}",
             icon="FILE_FOLDER",
+            translate=False,
         )
 
 
@@ -130,7 +142,7 @@ def get_sdf_texture_items(self, context):
             label = display
         items.append((ident, label, rel))
     if not items:
-        items.append(("NONE", "(No SDF textures yet — click One-Click Bake)", ""))
+        items.append(("NONE", tr("(No SDF textures yet — click One-Click Bake)"), ""))
     _SDF_ITEMS_CACHE = items
     _SDF_ID_MAP = id_map
     return _SDF_ITEMS_CACHE
@@ -207,26 +219,34 @@ def detect_sdf_is_single_channel(img):
 # =============================================================================
 # Procedural Shader Node Groups (Zero External .blend Assets)
 # =============================================================================
+def _ensure_socket(nt, name, in_out, socket_type, default_value=None, min_value=None, max_value=None):
+    """Find existing node group interface socket by name/direction or create it without breaking existing links."""
+    for item in nt.interface.items_tree:
+        if getattr(item, "item_type", "") == "SOCKET" and item.in_out == in_out and item.name == name:
+            return item
+    sock = nt.interface.new_socket(name, in_out=in_out, socket_type=socket_type)
+    if default_value is not None:
+        sock.default_value = default_value
+    if min_value is not None:
+        sock.min_value = min_value
+    if max_value is not None:
+        sock.max_value = max_value
+    return sock
+
+
 def ensure_sdf_uv_mirror_group():
-    """Build or update SDF_UVMirror node group (auto-flips U when Single-Channel Grayscale mode is active)."""
+    """Build or hot-upgrade SDF_UVMirror node group WITHOUT calling interface.clear() so parent links never break."""
     mg = bpy.data.node_groups.get(SDF_UV_MIRROR_NAME)
     if mg is None:
         mg = bpy.data.node_groups.new(SDF_UV_MIRROR_NAME, "ShaderNodeTree")
+
+    # Preserve existing interface sockets (never call mg.interface.clear() on an existing group!)
+    _ensure_socket(mg, "UV", "INPUT", "NodeSocketVector", default_value=(0.0, 0.0, 0.0))
+    _ensure_socket(mg, "Light Dir X", "INPUT", "NodeSocketFloat", default_value=0.0, min_value=-1.0, max_value=1.0)
+    _ensure_socket(mg, "Single-Channel Mirror", "INPUT", "NodeSocketFloat", default_value=0.0, min_value=0.0, max_value=1.0)
+    _ensure_socket(mg, "UV", "OUTPUT", "NodeSocketVector")
+
     mg.nodes.clear()
-    mg.interface.clear()
-
-    s_uv = mg.interface.new_socket("UV", in_out="INPUT", socket_type="NodeSocketVector")
-    s_uv.default_value = (0.0, 0.0, 0.0)
-    s_dir = mg.interface.new_socket("Light Dir X", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_dir.default_value = 0.0
-    s_dir.min_value = -1.0
-    s_dir.max_value = 1.0
-    s_single = mg.interface.new_socket("Single-Channel Mirror", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_single.default_value = 0.0
-    s_single.min_value = 0.0
-    s_single.max_value = 1.0
-    mg.interface.new_socket("UV", in_out="OUTPUT", socket_type="NodeSocketVector")
-
     nodes, links = mg.nodes, mg.links
     n_in = nodes.new("NodeGroupInput")
     n_in.location = (-640, 0)
@@ -280,37 +300,21 @@ def ensure_sdf_uv_mirror_group():
 
 
 def ensure_sdf_decoder_group():
-    """Build or update SDF_DualDecode node group supporting both Dual-Channel RGB and Single-Channel Grayscale."""
+    """Build or hot-upgrade SDF_DualDecode node group WITHOUT calling interface.clear() so parent links never break."""
     dg = bpy.data.node_groups.get(SDF_DECODER_NAME)
     if dg is None:
         dg = bpy.data.node_groups.new(SDF_DECODER_NAME, "ShaderNodeTree")
+
+    # Preserve existing interface sockets (never call dg.interface.clear() on an existing group!)
+    _ensure_socket(dg, "SDF Color", "INPUT", "NodeSocketColor", default_value=(1.0, 1.0, 1.0, 1.0))
+    _ensure_socket(dg, "Light Progress", "INPUT", "NodeSocketFloat", default_value=0.0, min_value=0.0, max_value=1.0)
+    _ensure_socket(dg, "Light Dir X", "INPUT", "NodeSocketFloat", default_value=0.0, min_value=-1.0, max_value=1.0)
+    _ensure_socket(dg, "Softness", "INPUT", "NodeSocketFloat", default_value=0.035, min_value=0.001, max_value=0.25)
+    _ensure_socket(dg, "Shadow Offset", "INPUT", "NodeSocketFloat", default_value=0.004, min_value=-0.25, max_value=0.25)
+    _ensure_socket(dg, "Single-Channel Mode", "INPUT", "NodeSocketFloat", default_value=0.0, min_value=0.0, max_value=1.0)
+    _ensure_socket(dg, "Light Mask", "OUTPUT", "NodeSocketFloat")
+
     dg.nodes.clear()
-    dg.interface.clear()
-
-    s_col = dg.interface.new_socket("SDF Color", in_out="INPUT", socket_type="NodeSocketColor")
-    s_col.default_value = (1.0, 1.0, 1.0, 1.0)
-    s_prog = dg.interface.new_socket("Light Progress", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_prog.default_value = 0.0
-    s_prog.min_value = 0.0
-    s_prog.max_value = 1.0
-    s_dir = dg.interface.new_socket("Light Dir X", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_dir.default_value = 0.0
-    s_dir.min_value = -1.0
-    s_dir.max_value = 1.0
-    s_soft = dg.interface.new_socket("Softness", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_soft.default_value = 0.035
-    s_soft.min_value = 0.001
-    s_soft.max_value = 0.25
-    s_off = dg.interface.new_socket("Shadow Offset", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_off.default_value = 0.004
-    s_off.min_value = -0.25
-    s_off.max_value = 0.25
-    s_single = dg.interface.new_socket("Single-Channel Mode", in_out="INPUT", socket_type="NodeSocketFloat")
-    s_single.default_value = 0.0
-    s_single.min_value = 0.0
-    s_single.max_value = 1.0
-    dg.interface.new_socket("Light Mask", in_out="OUTPUT", socket_type="NodeSocketFloat")
-
     nodes, links = dg.nodes, dg.links
     n_in = nodes.new("NodeGroupInput")
     n_in.location = (-960, 0)
@@ -601,24 +605,59 @@ def _find_sdf_tex_node(ng):
     return None
 
 
+def _repair_broken_face_ng_links(ng):
+    """Self-heal any disconnected internal links inside AnimeFaceSDF (e.g. from older v1.1.1 re-bake)."""
+    uv_node = ng.nodes.get("SDF_UVMap")
+    uv_mir = ng.nodes.get("SDF_UVMirror")
+    tex_img = ng.nodes.get("SDF_FaceTex")
+    val_node = ng.nodes.get("SDF_LightProgress")
+    dir_node = ng.nodes.get("SDF_LightDirX")
+    dec = ng.nodes.get("SDF_DualDecode")
+    group_in = ng.nodes.get("Group Input")
+    group_out = ng.nodes.get("Group Output")
+    mix_out = ng.nodes.get("SDFMixOut")
+    if not (uv_node and uv_mir and tex_img and val_node and dir_node and dec and group_in and group_out and mix_out):
+        return
+    links = ng.links
+
+    def _ensure_link(out_sock, in_sock):
+        if out_sock is None or in_sock is None:
+            return
+        if not in_sock.is_linked:
+            links.new(out_sock, in_sock)
+
+    _ensure_link(uv_node.outputs.get("UV"), uv_mir.inputs.get("UV"))
+    _ensure_link(dir_node.outputs[0], uv_mir.inputs.get("Light Dir X"))
+    _ensure_link(uv_mir.outputs.get("UV"), tex_img.inputs.get("Vector"))
+    _ensure_link(tex_img.outputs.get("Color"), dec.inputs.get("SDF Color"))
+    _ensure_link(val_node.outputs[0], dec.inputs.get("Light Progress"))
+    _ensure_link(dir_node.outputs[0], dec.inputs.get("Light Dir X"))
+    _ensure_link(group_in.outputs.get("Softness"), dec.inputs.get("Softness"))
+    _ensure_link(group_in.outputs.get("Shadow Offset"), dec.inputs.get("Shadow Offset"))
+    _ensure_link(dec.outputs.get("Light Mask"), mix_out.inputs[0])
+    _ensure_link(dec.outputs.get("Light Mask"), group_out.inputs.get("Light Mask"))
+
+
 def _sync_face_ng_channel_mode(ng, img):
     is_single = detect_sdf_is_single_channel(img)
     dec = ng.nodes.get("SDF_DualDecode") or ng.nodes.get("SDF_双通道解码")
     if dec is None:
         return is_single
-    # Ensure existing .blend files automatically hot-upgrade decoder & UV mirror node trees
+    # Safe in-place hot-upgrade (preserves interface sockets so parent links stay intact!)
     if dec.node_tree and dec.node_tree.name == SDF_DECODER_NAME:
-        dec.node_tree = ensure_sdf_decoder_group()
+        ensure_sdf_decoder_group()
     for sname in ("Single-Channel Mode", "单通道模式"):
         if sname in dec.inputs:
             dec.inputs[sname].default_value = 1.0 if is_single else 0.0
     uv_mir = ng.nodes.get("SDF_UVMirror") or ng.nodes.get("SDF_UV镜像")
     if uv_mir:
         if uv_mir.node_tree and uv_mir.node_tree.name == SDF_UV_MIRROR_NAME:
-            uv_mir.node_tree = ensure_sdf_uv_mirror_group()
+            ensure_sdf_uv_mirror_group()
         for sname in ("Single-Channel Mirror", "单通道镜像"):
             if sname in uv_mir.inputs:
                 uv_mir.inputs[sname].default_value = 1.0 if is_single else 0.0
+    # Self-heal any broken links from previous buggy versions
+    _repair_broken_face_ng_links(ng)
     return is_single
 
 
@@ -770,6 +809,13 @@ class AFSB_OT_update_face_sdf(bpy.types.Operator):
     bl_label = "Refresh Face SDF"
     bl_options = {"REGISTER", "UNDO"}
 
+    @classmethod
+    def description(cls, context, properties):
+        return tr(
+            "Refresh AnimeFaceSDF node groups, texture channel mode, and sun/head drivers",
+            "刷新动画面部 SDF 节点组、贴图单/双通道模式与太阳光/头骨驱动器",
+        )
+
     def execute(self, context):
         scene = context.scene
         sun = scene.objects.get(scene.afsb_face_sun) if getattr(scene, "afsb_face_sun", "") else _scene_sun(scene)
@@ -798,6 +844,13 @@ class AFSB_OT_apply_sdf_to_face(bpy.types.Operator):
     bl_idname = "afsb.apply_sdf_to_face"
     bl_label = "Apply Face SDF Shader"
     bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def description(cls, context, properties):
+        return tr(
+            "Auto-detect face slots (including split mouth/chin slots) and apply realtime AnimeFaceSDF shader",
+            "自动识别脸部材质槽（含拆脸嘴周/下巴子槽）并一键接入实时二次元 SDF 面部着色",
+        )
 
     def execute(self, context):
         scene = context.scene
@@ -853,11 +906,20 @@ def register():
     for cls in bake_ops.BAKE_CLASSES:
         bpy.utils.register_class(cls)
 
-    bpy.types.Scene.afsb_face_sun = bpy.props.StringProperty(name="Sun Light", default="")
-    bpy.types.Scene.afsb_face_head = bpy.props.StringProperty(name="Head Ref", default="")
+    bpy.types.Scene.afsb_face_sun = bpy.props.StringProperty(
+        name="Sun Light",
+        default="",
+        description="Sun light object driving the real-time 360-degree face SDF lighting",
+    )
+    bpy.types.Scene.afsb_face_head = bpy.props.StringProperty(
+        name="Head Ref",
+        default="",
+        description="Empty reference object bound to the head bone to track head orientation",
+    )
     bpy.types.Scene.afsb_face_sdf_texture = bpy.props.EnumProperty(
         name="SDF Texture",
         items=get_sdf_texture_items,
+        description="Select an existing baked 16-bit SDF texture from the library",
     )
     bpy.types.Scene.afsb_auto_apply_shader = bpy.props.BoolProperty(
         name="Auto-Apply Shader After Bake",

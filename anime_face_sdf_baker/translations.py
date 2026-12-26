@@ -119,10 +119,113 @@ _ZH_TRANSLATIONS = {
     ("*", "Starting 512px preview bake..."): "正在启动 512px 预览烘焙...",
 }
 
-TRANSLATIONS_DICT = {
-    "zh_HANS": _ZH_TRANSLATIONS,
-    "zh_CN": _ZH_TRANSLATIONS,
+# Only register the N-Panel tab name and property tooltip descriptions with Blender's
+# global translator, dynamically toggled on/off with Auto/EN/ZH switching.
+# Enum item names & button labels stay outside global registration so switching to EN
+# inside a Chinese Blender never leaks Chinese into menus or buttons.
+_GLOBAL_TOOLTIP_ZH = {
+    ("*", "Face SDF"): "面部 SDF",
+    # Operator bl_label titles (shown on hover for icon-only buttons; auto-unregistered in EN mode)
+    ("Operator", "Refresh Face SDF"): "刷新面部 SDF",
+    ("*", "Refresh Face SDF"): "刷新面部 SDF",
+    ("Operator", "Apply Face SDF Shader"): "一键接入脸部 SDF 着色",
+    ("*", "Apply Face SDF Shader"): "一键接入脸部 SDF 着色",
+    ("Operator", "Interactive Viewport SDF Edit"): "3D 视口交互拖调 SDF",
+    ("*", "Interactive Viewport SDF Edit"): "3D 视口交互拖调 SDF",
+    ("Operator", "Toggle SDF Viewport Overlay"): "切换 SDF 视口预览",
+    ("*", "Toggle SDF Viewport Overlay"): "切换 SDF 视口预览",
+    ("Operator", "Reset SDF Tweaks"): "重置 SDF 微调参数",
+    ("*", "Reset SDF Tweaks"): "重置 SDF 微调参数",
+    ("Operator", "Restore Last Tweaks"): "恢复上次微调参数",
+    ("*", "Restore Last Tweaks"): "恢复上次微调参数",
+    ("Operator", "View Baked SDF Image"): "放大查看 SDF 贴图",
+    ("*", "View Baked SDF Image"): "放大查看 SDF 贴图",
+    ("Operator", "Auto-Bind Head & Sun"): "一键绑定头骨与太阳光",
+    ("*", "Auto-Bind Head & Sun"): "一键绑定头骨与太阳光",
+    ("Operator", "Open SDF Output Folder"): "打开 SDF 贴图目录",
+    ("*", "Open SDF Output Folder"): "打开 SDF 贴图目录",
+    ("Operator", "512px Quick Preview Bake"): "512px 极速预览烘焙",
+    ("*", "512px Quick Preview Bake"): "512px 极速预览烘焙",
+    ("Operator", "Auto-Bake Face SDF"): "一键烘焙专属 SDF",
+    ("*", "Auto-Bake Face SDF"): "一键烘焙专属 SDF",
+    # Property titles (first line of hover tooltips; auto-unregistered in EN mode)
+    ("*", "UI Language"): "界面语言",
+    ("*", "SDF Texture Output Directory"): "SDF 贴图保存目录",
+    ("*", "Sun Light"): "太阳灯",
+    ("*", "Head Ref"): "头部参考",
+    ("*", "SDF Texture"): "SDF 贴图",
+    ("*", "Auto-Apply Shader After Bake"): "烘焙后自动接入着色",
+    ("*", "Shadow Tint"): "暗面色调",
+    ("*", "Character Name"): "角色名称",
+    ("*", "SDF Format"): "SDF 格式",
+    ("*", "Subfolder"): "分类子目录",
+    ("*", "Resolution"): "分辨率",
+    ("*", "Render Self-Check (Prevent Eye Overlap)"): "烘焙后渲染自检校位（防顶眼角）",
+    ("*", "Language"): "语言",
+    ("*", "Eye Triangle Vertical Offset"): "眼角倒三角上下偏移",
+    ("*", "Eye Triangle Horizontal Offset"): "眼角倒三角内外偏移",
+    ("*", "Eye Triangle Scale"): "眼角倒三角缩放",
+    ("*", "Eye Triangle Custom Vertex Offsets"): "眼角倒三角手捏角点偏移",
+    ("*", "Nose Shadow Vertical Offset"): "水滴鼻影上下偏移",
+    ("*", "Nose Shadow Scale"): "水滴鼻影缩放",
+    ("*", "Lip Shadow Vertical Offset"): "下唇阴影上下偏移",
+    ("*", "Lip Shadow Width Scale"): "下唇阴影宽窄缩放",
+    ("*", "Saved SDF Tweaks Backup"): "已备份的微调参数",
+    # Property tooltips (shown on hover for sliders, checkboxes, inputs, and preferences)
+    ("*", "Leave blank to save next to the current .blend file (Face_SDF_Textures/) or in Blender's extension user folder"):
+        "留空则默认保存在当前 .blend 同级目录（Face_SDF_Textures/），未保存工程则存入扩展用户目录",
+    ("*", "Automatically match Blender's interface language"): "自动跟随 Blender 界面语言",
+    ("*", "Sun light object driving the real-time 360-degree face SDF lighting"): "驱动实时 360° 面部 SDF 光影的太阳灯对象",
+    ("*", "Empty reference object bound to the head bone to track head orientation"): "绑定到头骨、用于追踪角色头部朝向的空物体参考",
+    ("*", "Select an existing baked 16-bit SDF texture from the library"): "从贴图库中选择已烘焙好的 16-bit 面部 SDF 贴图",
+    ("*", "Automatically connect AnimeFaceSDF shader to detected face materials after baking"):
+        "烘焙完成后自动为识别到的脸部材质槽接入实时二次元 SDF 着色节点",
+    ("*", "Multiply tint color for the face shadow area"): "面部阴影区域的暗面叠色色调",
+    ("*", "Leave blank to infer from the active mesh name"): "留空将自动从当前选中模型名提取",
+    ("*", "Dual-Channel RGB works with atlas/off-center UVs (requires this add-on's node group). Grayscale exports a standard single-channel map for any external shader or game engine."):
+        "双通道彩色免改原 UV 通吃大合图，须搭配本插件节点组使用；若要给外部着色器或引擎单独用请选择通用灰度",
+    ("*", "Optional subfolder name inside the SDF texture root (leave blank to save directly in root)"):
+        "可选自定义子文件夹名（留空则直接保存在贴图根目录；填写后自动创建对应子目录归档）",
+    ("*", "After Pass 1 baking, silently render a 256px ortho check image (~0.5s) to detect eye-corner overlap and auto-refine if needed"):
+        "首遍烘焙后静默渲染 256px 正脸自检图（约 0.5 秒），自动拦截梯度异常并在倒三角顶眼角时自动校位重烘",
+    ("*", "Percent of face height. Positive moves up toward eye, negative moves down"):
+        "眼角倒三角上下偏移（占脸部高度百分比：正数上移靠近眼眶，负数下移）",
+    ("*", "Percent of face width. Positive moves inward toward nose, negative moves outward (mirrored)"):
+        "眼角倒三角内外偏移（占脸部宽度百分比：正数向鼻梁内收，负数向外扩散，左右自动镜像）",
+    ("*", "Uniform scale around triangle centroid (100% = auto default)"):
+        "眼角倒三角围绕重心的整体缩放倍率（100% 为自动默认大小）",
+    ("*", "JSON storing custom viewport-edited offsets for the 3 eye triangle vertices"):
+        "存储 3D 视口手捏模式下倒三角 3 个角点的自定义偏移数据",
+    ("*", "Percent of face height for nose teardrop shadow vertical shift"):
+        "水滴鼻影的上下偏移（占脸部高度百分比）",
+    ("*", "Overall scale for nose teardrop shadow (100% = auto default)"):
+        "水滴鼻影的整体大小缩放倍率（100% 为自动默认大小）",
+    ("*", "Percent of face height for lower-lip shadow vertical shift"):
+        "下唇阴影的上下偏移（占脸部高度百分比）",
+    ("*", "Horizontal width scale for lower-lip crescent shadow (100% = auto default)"):
+        "下唇月牙阴影的横向宽窄缩放倍率（100% 为自动默认宽度）",
+    ("*", "Automatic backup of previous SDF fine-tuning parameters before reset or bake"):
+        "重置或烘焙前自动保存的上一组微调参数备份，用于一键恢复",
+    ("*", "Follow Blender language"): "自动跟随 Blender 界面语言",
 }
+
+TRANSLATIONS_DICT = {
+    "zh_HANS": _GLOBAL_TOOLTIP_ZH,
+    "zh_CN": _GLOBAL_TOOLTIP_ZH,
+}
+
+
+def sync_global_translations():
+    """Register Chinese tooltip dictionary only when Chinese UI is active; unregister in EN mode."""
+    try:
+        bpy.app.translations.unregister(__package__)
+    except Exception:
+        pass
+    if is_zh():
+        try:
+            bpy.app.translations.register(__package__, TRANSLATIONS_DICT)
+        except Exception:
+            pass
 
 
 def get_ui_lang_mode():
@@ -170,10 +273,7 @@ def tr(en_text, zh_text=None):
 
 
 def register():
-    try:
-        bpy.app.translations.register(__package__, TRANSLATIONS_DICT)
-    except Exception:
-        pass
+    sync_global_translations()
 
 
 def unregister():

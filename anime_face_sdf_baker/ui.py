@@ -47,8 +47,8 @@ def draw_face_sdf_panel(layout, context):
     )
     if fold_bind:
         sub_b = b1.column(align=True)
-        sub_b.prop_search(scene, "afsb_face_sun", scene, "objects", text=tr("Sun Light"))
-        sub_b.prop_search(scene, "afsb_face_head", scene, "objects", text=tr("Head Ref"))
+        sub_b.prop_search(scene, "afsb_face_sun", scene, "objects", text=tr("Sun Light"), translate=False)
+        sub_b.prop_search(scene, "afsb_face_head", scene, "objects", text=tr("Head Ref"), translate=False)
         from . import get_sdf_dir
         sdf_root = get_sdf_dir()
         p_row = sub_b.row(align=True)
@@ -60,15 +60,15 @@ def draw_face_sdf_panel(layout, context):
     b2.label(text=tr("2. Select Texture / Bake Custom SDF"), icon="SHADERFX", translate=False)
 
     lib_row = b2.row(align=True)
-    lib_row.prop(scene, "afsb_face_sdf_texture", text="")
+    lib_row.prop(scene, "afsb_face_sdf_texture", text="", translate=False)
     lib_row.operator("afsb.update_face_sdf", text="", icon="FILE_REFRESH")
 
     b2.separator(factor=0.4)
     col_cfg = b2.column(align=True)
-    col_cfg.prop(scene, "afsb_bake_name", text=tr("Character"))
+    col_cfg.prop(scene, "afsb_bake_name", text=tr("Character"), translate=False)
     row_fmt = col_cfg.row(align=True)
-    row_fmt.prop(scene, "afsb_bake_format", text="")
-    row_fmt.prop(scene, "afsb_bake_resolution", text="")
+    row_fmt.prop(scene, "afsb_bake_format", text="", translate=False)
+    row_fmt.prop(scene, "afsb_bake_resolution", text="", translate=False)
     tip_row = col_cfg.row(align=True)
     tip_row.scale_y = 0.78
     if getattr(scene, "afsb_bake_format", "DUAL") == "DUAL":
@@ -128,6 +128,7 @@ def draw_face_sdf_panel(layout, context):
 
     # Advanced fold
     fold_adv = bool(getattr(scene, "afsb_ui_fold_adv", False))
+    has_saved_tw = bool(getattr(scene, "afsb_saved_tweaks_json", ""))
     adv_h = b2.row(align=True)
     adv_h.prop(
         scene, "afsb_ui_fold_adv",
@@ -136,13 +137,15 @@ def draw_face_sdf_panel(layout, context):
         emboss=False,
         translate=False,
     )
+    if has_saved_tw:
+        adv_h.operator("afsb.restore_saved_tweaks", text="", icon="RECOVER_LAST")
     if has_tw:
         op_all = adv_h.operator("afsb.reset_bake_tweaks", text="", icon="LOOP_BACK")
         op_all.part = "ALL"
 
     if fold_adv:
         abox = b2.box()
-        abox.prop(scene, "afsb_bake_category", text=tr("Subfolder"))
+        abox.prop(scene, "afsb_bake_category", text=tr("Subfolder"), translate=False)
         chk_row = abox.row(align=True)
         chk_row.enabled = not has_tw
         chk_row.prop(
@@ -175,8 +178,9 @@ def draw_face_sdf_panel(layout, context):
 
         act_adv = abox.row(align=True)
         act_adv.operator("afsb.quick_preview_bake_sdf", text=tr("512px Quick Preview"), icon="PLAY", translate=False)
-        if getattr(scene, "afsb_saved_tweaks_json", ""):
-            act_adv.operator("afsb.restore_saved_tweaks", text=tr("Restore", "恢复"), icon="RECOVER_LAST", translate=False)
+        res_sub = act_adv.row(align=True)
+        res_sub.enabled = has_saved_tw
+        res_sub.operator("afsb.restore_saved_tweaks", text=tr("Restore", "恢复"), icon="RECOVER_LAST", translate=False)
         op_ra = act_adv.operator("afsb.reset_bake_tweaks", text=tr("Reset"), icon="LOOP_BACK", translate=False)
         op_ra.part = "ALL"
 
@@ -212,18 +216,22 @@ def draw_face_sdf_panel(layout, context):
         brow.operator("afsb.open_baked_sdf_folder", text=tr("Open Folder"), icon="FILE_FOLDER", translate=False)
 
     # ===== Footer: Compact Language Switcher =====
-    foot = layout.row(align=True)
+    foot = layout.split(factor=0.34, align=True)
     foot.scale_y = 0.88
     foot.label(text=tr("Language", "语言"), icon="WORLD", translate=False)
-    foot.prop(scene, "afsb_ui_lang", expand=True)
+    lang_row = foot.row(align=True)
+    lang_row.prop(scene, "afsb_ui_lang", expand=True, translate=False)
 
 
 class AFSB_PT_main_panel(bpy.types.Panel):
-    bl_label = "Anime Face SDF Baker"
+    bl_label = ""
     bl_idname = "AFSB_PT_main_panel"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Face SDF"
+
+    def draw_header(self, context):
+        self.layout.label(text=tr("Anime Face SDF Baker"), translate=False)
 
     def draw(self, context):
         draw_face_sdf_panel(self.layout, context)

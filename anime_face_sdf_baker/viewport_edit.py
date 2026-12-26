@@ -672,10 +672,18 @@ def _min_dist_to_poly_2d(px, py, poly):
 
 
 class AFSB_OT_interactive_sdf_edit(bpy.types.Operator):
-    """Interactive 3D viewport SDF editor: drag features, scroll to scale, Tab for vertex handles, Left/Right to rotate sun"""
+    """Interactive 3D viewport SDF editor: G move, R rotate triangle, S scale, Tab pinch vertices, Left/Right rotate sun"""
     bl_idname = "afsb.interactive_sdf_edit"
     bl_label = "Interactive Viewport SDF Edit"
     bl_options = {"REGISTER"}
+
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Enter 3D viewport interactive SDF editor: G/LMB move, R rotate eye triangle, S scale, Tab pinch vertices, Left/Right rotate sun, ESC exit",
+            "进入 3D 视口交互式 SDF 拖调：G/左键移动、R 旋转倒三角、S 缩放、Tab 手捏角点、←→ 转太阳光、ESC 退出",
+        )
 
     def _screen_basis(self, context):
         from bpy_extras.view3d_utils import location_3d_to_region_2d
@@ -1199,6 +1207,14 @@ class AFSB_OT_toggle_sdf_preview(bpy.types.Operator):
     bl_label = "Toggle SDF Viewport Overlay"
     bl_options = {"REGISTER"}
 
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Toggle real-time 3D viewport SDF contour preview overlay on the character face",
+            "开关 3D 视口贴脸五官 SDF 轮廓预览层",
+        )
+
     refresh_only: bpy.props.BoolProperty(default=False)
 
     def execute(self, context):
@@ -1249,6 +1265,14 @@ class AFSB_OT_reset_bake_tweaks(bpy.types.Operator):
     bl_label = "Reset SDF Tweaks"
     bl_options = {"REGISTER", "UNDO"}
 
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Reset SDF fine-tuning parameters to automatic defaults (automatically backs up current values for one-click Restore)",
+            "将五官微调参数重置为自动默认值（重置前会自动备份当前参数，可随时点「恢复」找回）",
+        )
+
     part: bpy.props.StringProperty(default="ALL")
 
     def execute(self, context):
@@ -1279,6 +1303,14 @@ class AFSB_OT_restore_saved_tweaks(bpy.types.Operator):
     bl_idname = "afsb.restore_saved_tweaks"
     bl_label = "Restore Last Tweaks"
     bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Restore the last backed-up SDF fine-tuning parameters (saved automatically before Reset or Bake; click again to toggle)",
+            "一键恢复上一次重置或烘焙前自动备份的微调参数（再次点击可在两组参数间切换对比）",
+        )
 
     def execute(self, context):
         sc = context.scene

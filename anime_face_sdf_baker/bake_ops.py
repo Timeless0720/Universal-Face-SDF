@@ -43,23 +43,38 @@ from .viewport_edit import (
     AFSB_OT_restore_saved_tweaks,
 )
 
-BAKE_FORMAT_ITEMS = [
-    (
-        "DUAL",
-        "Dual-Channel RGB (Requires Add-on Node)",
-        "16-bit R/G/B dual-channel SDF (works with atlas & off-center UVs; must be used with this add-on's AnimeFaceSDF node group)",
-    ),
-    (
-        "GRAYSCALE",
-        "Grayscale (Universal Single-Channel)",
-        "16-bit standard single-channel grayscale SDF (works directly in external shaders, Unity, UE, and VRChat)",
-    ),
-]
+_BAKE_FORMAT_CACHE = []
+_BAKE_RES_CACHE = []
 
-BAKE_RES_ITEMS = [
-    ("2048", "2048 High (16-bit)", "2048x2048 16-bit lossless linear precision"),
-    ("1024", "1024 Fast (16-bit)", "1024x1024 16-bit lightweight fast build"),
-]
+
+def _get_bake_format_items(self, context):
+    global _BAKE_FORMAT_CACHE
+    from .translations import tr
+    _BAKE_FORMAT_CACHE = [
+        (
+            "DUAL",
+            tr("Dual-Channel RGB (Requires Add-on Node)"),
+            tr("16-bit R/G/B dual-channel SDF (works with atlas & off-center UVs; must be used with this add-on's AnimeFaceSDF node group)",
+               "16-bit R/G/B 双通道（免改原UV通吃大合图；须搭配本插件动画面部 SDF 节点组使用）"),
+        ),
+        (
+            "GRAYSCALE",
+            tr("Grayscale (Universal Single-Channel)"),
+            tr("16-bit standard single-channel grayscale SDF (works directly in external shaders, Unity, UE, and VRChat)",
+               "16-bit 标准单通道灰度图（可直接单独导出给任意外部着色器 / Unity / UE / VRChat 使用）"),
+        ),
+    ]
+    return _BAKE_FORMAT_CACHE
+
+
+def _get_bake_res_items(self, context):
+    global _BAKE_RES_CACHE
+    from .translations import tr
+    _BAKE_RES_CACHE = [
+        ("2048", tr("2048 High (16-bit)"), tr("2048x2048 16-bit lossless linear precision", "2048×2048 16-bit 线性无损精度")),
+        ("1024", tr("1024 Fast (16-bit)"), tr("1024x1024 16-bit lightweight fast build", "1024×1024 16-bit 轻量高速版")),
+    ]
+    return _BAKE_RES_CACHE
 
 _active_job = None
 # thumb cache initialized above
@@ -1019,6 +1034,14 @@ class AFSB_OT_view_baked_sdf_image(bpy.types.Operator):
     bl_label = "View Baked SDF Image"
     bl_options = {"REGISTER"}
 
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Open the current baked SDF texture in an Image Editor window",
+            "在图像编辑器中放大查看当前烘焙的 16-bit SDF 贴图",
+        )
+
     def execute(self, context):
         info = _get_display_sdf_card(context)
         if not info or not info.get("out_png") or not os.path.exists(info["out_png"]):
@@ -1075,6 +1098,14 @@ class AFSB_OT_auto_bind_head_and_sun(bpy.types.Operator):
     bl_label = "Auto-Bind Head & Sun"
     bl_options = {"REGISTER", "UNDO"}
 
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Automatically find the head bone, create/bind SDF_HeadRef (aligned to face direction) & SDF_Sun, and refresh face drivers",
+            "自动查找角色头骨、创建并绑定按真实脸部朝向对齐的 SDF_HeadRef 空物体与太阳光，并刷新全部面部驱动器",
+        )
+
     def execute(self, context):
         try:
             _sun, _head, info = auto_bind_head_and_sun(context, create_sun_if_missing=True)
@@ -1090,6 +1121,14 @@ class AFSB_OT_open_baked_sdf_folder(bpy.types.Operator):
     bl_idname = "afsb.open_baked_sdf_folder"
     bl_label = "Open SDF Output Folder"
     bl_options = {"REGISTER"}
+
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Open the folder containing the current baked SDF texture in your file browser",
+            "在文件管理器中定位并打开当前烘焙的 SDF 贴图所在文件夹",
+        )
 
     def execute(self, context):
         sdf_root, _, _ = _get_roots()
@@ -1114,6 +1153,14 @@ class AFSB_OT_quick_preview_bake_sdf(bpy.types.Operator):
     bl_idname = "afsb.quick_preview_bake_sdf"
     bl_label = "512px Quick Preview Bake"
     bl_options = {"REGISTER"}
+
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Quickly bake a 512px preview SDF texture and apply it to the face without modifying saved library files",
+            "极速烘焙 512px 临时预览 SDF 贴图并自动上脸检查，不覆盖正式贴图库文件",
+        )
 
     def execute(self, context):
         global _active_job
@@ -1191,6 +1238,14 @@ class AFSB_OT_auto_bake_face_sdf(bpy.types.Operator):
     bl_idname = "afsb.auto_bake_face_sdf"
     bl_label = "Auto-Bake Face SDF"
     bl_options = {"REGISTER"}
+
+    @classmethod
+    def description(cls, context, properties):
+        from .translations import tr
+        return tr(
+            "Auto-detect character face mesh and bake a 16-bit Dual-Channel RGB or Grayscale SDF map in the background",
+            "自动识别角色脸部并在后台非阻塞烘焙 16-bit 双通道彩色或通用灰度 SDF 贴图",
+        )
 
     def execute(self, context):
         global _active_job
@@ -1314,8 +1369,8 @@ def register_bake_props():
     )
     bpy.types.Scene.afsb_bake_format = bpy.props.EnumProperty(
         name="SDF Format",
-        items=BAKE_FORMAT_ITEMS,
-        default="DUAL",
+        items=_get_bake_format_items,
+        default=0,
         description="Dual-Channel RGB works with atlas/off-center UVs (requires this add-on's node group). Grayscale exports a standard single-channel map for any external shader or game engine.",
     )
     bpy.types.Scene.afsb_bake_category = bpy.props.StringProperty(
@@ -1325,22 +1380,27 @@ def register_bake_props():
     )
     bpy.types.Scene.afsb_bake_resolution = bpy.props.EnumProperty(
         name="Resolution",
-        items=BAKE_RES_ITEMS,
-        default="2048",
+        items=_get_bake_res_items,
+        default=0,
     )
     bpy.types.Scene.afsb_bake_auto_check = bpy.props.BoolProperty(
         name="Render Self-Check (Prevent Eye Overlap)",
         default=True,
         description="After Pass 1 baking, silently render a 256px ortho check image (~0.5s) to detect eye-corner overlap and auto-refine if needed",
     )
+    def _on_scene_ui_lang_update(self, context):
+        from . import translations
+        translations.sync_global_translations()
+
     bpy.types.Scene.afsb_ui_lang = bpy.props.EnumProperty(
         name="Language",
         items=[
-            ("AUTO", "Auto", "Follow Blender language"),
-            ("EN", "EN", "Force English"),
+            ("AUTO", "Auto\u200b", "Follow Blender language"),
+            ("EN", "EN\u200b", "Force English UI"),
             ("ZH", "中文", "强制简体中文"),
         ],
         default="AUTO",
+        update=_on_scene_ui_lang_update,
     )
     bpy.types.Scene.afsb_ui_fold_bind = bpy.props.BoolProperty(
         name="Show Manual Reference Objects",
