@@ -9,6 +9,16 @@ _ZH_TRANSLATIONS = {
     ("*", "Anime Face SDF Baker"): "动画面部 SDF 烘焙器",
     ("*", "Anime Face SDF"): "动画面部 SDF",
 
+    # Shader Node Group Sockets & Labels
+    ("*", "Shadow Strength"): "阴影强度",
+    ("*", "Light Mask"): "亮部遮罩",
+    ("*", "Shadow Tint"): "暗面色调",
+    ("*", "Shadow Offset"): "阴影偏移",
+    ("*", "Softness"): "柔边宽度",
+    ("*", "Original Face UV"): "原始面部 UV",
+    ("*", "Face Base Texture"): "角色基础色贴图",
+    ("*", "Anime Face SDF Output"): "自发光输出",
+
     # Preferences
     ("*", "SDF Texture Output Directory"): "SDF 贴图保存目录",
     ("*", "UI Language"): "界面语言",

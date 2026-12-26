@@ -318,19 +318,25 @@ def _fallback_detect_face_slot_by_head_bone(obj):
         ns = np.array([rot_m @ p.normal for p in ps], dtype=np.float64)
         r_head = max(0.14, total_h * 0.11)
         in_head = (
-            (np.abs(cs[:, 0] - hpos.x) < r_head)
+            (np.hypot(cs[:, 0] - hpos.x, cs[:, 1] - hpos.y) < r_head)
             & (cs[:, 2] > hpos.z - total_h * 0.05)
             & (cs[:, 2] < hpos.z + total_h * 0.22)
         )
         in_ratio = float(in_head.mean())
         if in_ratio < 0.65:
             continue
-        front_cnt = int((in_head & (ns[:, 1] < -0.15)).sum())
+        ns_h = ns[in_head, :2]
+        avg_h = ns_h.mean(axis=0)
+        avg_len = float(np.linalg.norm(avg_h))
+        h_fwd = (avg_h / avg_len) if avg_len > 1e-4 else np.array([0.0, -1.0], dtype=np.float64)
+        front_cnt = int((ns_h @ h_fwd > 0.15).sum())
         if front_cnt < 350:
             continue
         hc = cs[in_head]
         z_span = float(hc[:, 2].max() - hc[:, 2].min())
-        x_span = float(hc[:, 0].max() - hc[:, 0].min())
+        h_right = np.array([-h_fwd[1], h_fwd[0]], dtype=np.float64)
+        lat = hc[:, :2] @ h_right
+        x_span = float(lat.max() - lat.min())
         # 人脸高度跨度通常占身高 9%~22%（排除高度仅 0.04~0.10m 的眼球/嘴部内腔槽！）
         z_rel = z_span / total_h
         x_rel = x_span / total_h
@@ -493,8 +499,9 @@ def _detect_overlapping_mirror_uv(face, uvs):
 
 
 def _build_non_overlapping_sdf_uv_layer(obj, sel_polys, face):
-    """为全局或局部左右重叠 / 背面叠压 UV 模型无损创建第二套专属 UV 层 'SDF_UV'（保留原 UVMap 给底色贴图使用）。
-    采用「耳后与内腔切缝 + 脑后无奇点扇形投影」：
+    """为全局或局部左右重叠 / 背面叠压 / 偏心 UV 模型无损创建第二套专属 UV 层 'SDF_UV'（保留原 UVMap 给底色贴图使用）。
+    完全在 face.alignment 局部正交基 (right, up, forward) 下执行「耳后与内腔切缝 + 脑后无奇点扇形投影」，
+    100% 朝向无关（原生兼容 -Y / +Y / +X / -X 及任意水平旋转朝向）：
     - 前脸/侧脸多边形独享主画布 U∈[0.08, 0.92] × V∈[0.05, 0.95]，0 极点、0 跨缝拉丝、左/右 100% 零重叠；
     - 后脑勺与眼窝/口腔等背向内腔多边形安全收拢至左右外侧窄边带 [0.01,0.05] / [0.95,0.99]，
       彻底杜绝后脑勺或眼窝内腔背面三角形压盖前脸！"""
@@ -502,6 +509,16 @@ def _build_non_overlapping_sdf_uv_layer(obj, sel_polys, face):
     uv_layer = mesh.uv_layers.get("SDF_UV")
     if uv_layer is None:
         uv_layer = mesh.uv_layers.new(name="SDF_UV")
+
+    al = face.alignment
+    center_w = np.asarray(al["center"], dtype=np.float64)
+    right_v = np.asarray(al["right"], dtype=np.float64)
+    up_v = np.asarray(al["up"], dtype=np.float64)
+    fwd_v = np.asarray(al["forward"], dtype=np.float64)
+    right_v = right_v / max(float(np.linalg.norm(right_v)), 1e-8)
+    up_v = up_v / max(float(np.linalg.norm(up_v)), 1e-8)
+    fwd_v = fwd_v / max(float(np.linalg.norm(fwd_v)), 1e-8)
+    basis = np.stack([right_v, up_v, fwd_v], axis=1)  # (3, 3): lx=right, ly=up, lz=forward
 
     mw = obj.matrix_world
     rot_m = mw.to_3x3()
@@ -511,23 +528,26 @@ def _build_non_overlapping_sdf_uv_layer(obj, sel_polys, face):
     vis = list(verts_set)
 
     cos_w = np.array([mw @ mesh.vertices[vi].co for vi in vis], dtype=np.float64)
-    v_co = {vi: co for vi, co in zip(vis, cos_w)}
-    x_min, x_max = float(cos_w[:, 0].min()), float(cos_w[:, 0].max())
-    y_min, y_max = float(cos_w[:, 1].min()), float(cos_w[:, 1].max())
-    z_min, z_max = float(cos_w[:, 2].min()), float(cos_w[:, 2].max())
-    xc = 0.5 * (x_min + x_max)
-    y_span = max(y_max - y_min, 1e-5)
-    z_span = max(z_max - z_min, 1e-5)
+    cos_l = (cos_w - center_w) @ basis
+    v_loc = {vi: co for vi, co in zip(vis, cos_l)}
+    lx_min, lx_max = float(cos_l[:, 0].min()), float(cos_l[:, 0].max())
+    ly_min, ly_max = float(cos_l[:, 1].min()), float(cos_l[:, 1].max())
+    lz_min, lz_max = float(cos_l[:, 2].min()), float(cos_l[:, 2].max())
+    lxc = 0.5 * (lx_min + lx_max)
+    ly_span = max(ly_max - ly_min, 1e-5)
+    lz_span = max(lz_max - lz_min, 1e-5)
 
-    # 先按多边形中心与世界法线切分前脸 vs 后脑勺/背向内腔（MMD -Y 为正前，耳后背向或任何显著背向内腔 ny > 0.25 均隔离）
-    y_back_cut = y_min + y_span * 0.52
+    # 按局部正交深度 lz 与朝前法线分量 nf 切分前脸 vs 后脑勺/背向内腔（完全与世界坐标轴解耦）
+    lz_back_cut = lz_max - lz_span * 0.52
     front_polys = []
     back_polys = []
     for pi in sel_polys:
         poly = mesh.polygons[pi]
-        cw = mw @ poly.center
-        nw = (rot_m @ poly.normal).normalized()
-        if (cw.y > y_back_cut and nw.y > 0.15) or (nw.y > 0.25):
+        cw = np.asarray(mw @ poly.center, dtype=np.float64)
+        nw = np.asarray((rot_m @ poly.normal).normalized(), dtype=np.float64)
+        clz = float(np.dot(cw - center_w, fwd_v))
+        nf = float(np.dot(nw, fwd_v))
+        if (clz < lz_back_cut and nf < -0.15) or (nf < -0.25):
             back_polys.append(pi)
         else:
             front_polys.append(pi)
@@ -538,12 +558,12 @@ def _build_non_overlapping_sdf_uv_layer(obj, sel_polys, face):
 
     # 仅用前脸顶点确定扇形投影中心（严格位于前脸最后方之外，数学保证 0 极点、0 拉丝！）
     f_vis = {vi for pi in front_polys for vi in mesh.polygons[pi].vertices}
-    f_cos = np.array([v_co[vi] for vi in f_vis], dtype=np.float64)
-    fy_max = float(f_cos[:, 1].max())
-    fy_span = max(fy_max - float(f_cos[:, 1].min()), 1e-5)
-    yc_front = fy_max + max(fy_span * 0.35, (x_max - x_min) * 0.35, 0.04)
+    f_cos = np.array([v_loc[vi] for vi in f_vis], dtype=np.float64)
+    fz_min = float(f_cos[:, 2].min())
+    fz_span = max(float(f_cos[:, 2].max()) - fz_min, 1e-5)
+    zc_front = fz_min - max(fz_span * 0.35, (lx_max - lx_min) * 0.35, 0.04)
 
-    f_thetas = {vi: math.atan2(float(v_co[vi][0] - xc), float(-(v_co[vi][1] - yc_front))) for vi in f_vis}
+    f_thetas = {vi: math.atan2(float(v_loc[vi][0] - lxc), float(v_loc[vi][2] - zc_front)) for vi in f_vis}
     max_abs_th = max((abs(t) for t in f_thetas.values()), default=1e-4)
     if max_abs_th < 1e-4:
         max_abs_th = 1e-4
@@ -553,21 +573,22 @@ def _build_non_overlapping_sdf_uv_layer(obj, sel_polys, face):
         poly = mesh.polygons[pi]
         for vi, li in zip(poly.vertices, poly.loop_indices):
             u = 0.5 + (f_thetas[vi] / max_abs_th) * 0.42
-            v = 0.05 + ((float(v_co[vi][2]) - z_min) / z_span) * 0.90
+            v = 0.05 + ((float(v_loc[vi][1]) - ly_min) / ly_span) * 0.90
             uv_layer.data[li].uv = (float(np.clip(u, 0.08, 0.92)), float(np.clip(v, 0.04, 0.96)))
 
     # 写入后脑勺 loop UV：严格隔离在左右最外侧窄带 [0.01, 0.05]（左后）与 [0.95, 0.99]（右后），绝不踏入前脸区域！
     if back_polys:
-        half_x = max(0.5 * (x_max - x_min), 1e-5)
+        half_x = max(0.5 * (lx_max - lx_min), 1e-5)
         for pi in back_polys:
             poly = mesh.polygons[pi]
-            cw = mw @ poly.center
-            side_right = (cw.x >= xc)
+            cw = np.asarray(mw @ poly.center, dtype=np.float64)
+            clx = float(np.dot(cw - center_w, right_v))
+            side_right = (clx >= lxc)
             for vi, li in zip(poly.vertices, poly.loop_indices):
-                co = v_co[vi]
-                t_x = min(1.0, abs(float(co[0] - xc)) / half_x)
+                co = v_loc[vi]
+                t_x = min(1.0, abs(float(co[0] - lxc)) / half_x)
                 u = (0.99 - 0.035 * t_x) if side_right else (0.01 + 0.035 * t_x)
-                v = 0.05 + ((float(co[2]) - z_min) / z_span) * 0.90
+                v = 0.05 + ((float(co[1]) - ly_min) / ly_span) * 0.90
                 uv_layer.data[li].uv = (float(np.clip(u, 0.005, 0.995)), float(np.clip(v, 0.04, 0.96)))
 
     mesh.update()

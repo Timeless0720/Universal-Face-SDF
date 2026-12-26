@@ -311,22 +311,74 @@ def _find_armature_and_head_bone(context, target_obj=None):
     return arm, None
 
 
-def auto_bind_head_and_sun(context, target_obj=None, create_sun_if_missing=True):
+def _detect_face_world_yaw(context, target_obj=None, face=None, polys=None):
+    """计算角色脸部真实水平朝向相对于标准 -Y 朝向的绕 Z 偏航角 yaw（弧度）：
+    - 面向 -Y: yaw = 0
+    - 面向 +X: yaw = +pi/2
+    - 面向 -X: yaw = -pi/2
+    - 面向 +Y: yaw = pi
+    与着色器驱动器公式 atan2(..., ...) - hz 严格一致，彻底兼容任意朝向模型！"""
+    if face is not None and isinstance(getattr(face, "alignment", None), dict):
+        fwd = face.alignment.get("forward")
+        if fwd is not None and len(fwd) >= 2:
+            fx, fy = float(fwd[0]), float(fwd[1])
+            if math.hypot(fx, fy) > 1e-4:
+                return math.atan2(fx, -fy)
+    obj = target_obj
+    sel_polys = polys
+    if obj is None or obj.type != "MESH" or not sel_polys:
+        try:
+            r_obj, r_polys, _ = resolve_target_face_mesh_and_polys(context)
+            if obj is None or obj == r_obj:
+                obj, sel_polys = r_obj, r_polys
+        except Exception:
+            pass
+    if obj is not None and obj.type == "MESH" and obj.data and obj.data.polygons:
+        mesh = obj.data
+        rot_m = obj.matrix_world.to_3x3()
+        p_indices = sel_polys if sel_polys else range(len(mesh.polygons))
+        acc_x, acc_y, cnt = 0.0, 0.0, 0
+        for pi in p_indices:
+            if 0 <= pi < len(mesh.polygons):
+                nw = rot_m @ mesh.polygons[pi].normal
+                if nw.length > 1e-8:
+                    nw.normalize()
+                    acc_x += nw.x
+                    acc_y += nw.y
+                    cnt += 1
+        if cnt > 0:
+            hlen = math.hypot(acc_x, acc_y)
+            if hlen > 1e-4:
+                fx, fy = acc_x / hlen, acc_y / hlen
+                if abs(fy) > 0.92 and abs(fx) < 0.35:
+                    fx, fy = 0.0, (-1.0 if fy < 0 else 1.0)
+                elif abs(fx) > 0.92 and abs(fy) < 0.35:
+                    fx, fy = (1.0 if fx > 0 else -1.0), 0.0
+                return math.atan2(fx, -fy)
+    return 0.0
+
+
+def auto_bind_head_and_sun(context, target_obj=None, create_sun_if_missing=True, face_yaw=None):
     """一键自动绑定头部空物体到头骨 + 查找/创建太阳光 + 写入面板并刷新全部三渲二面部驱动器。
-    返回 (sun_obj, head_empty, info_text)。"""
+    自动对齐角色真实水平朝向（支持 -Y / +Y / +X / -X / 任意角度），返回 (sun_obj, head_empty, info_text)。"""
     from . import _scene_sun, bind_face_sdf_drivers
 
     scene = context.scene
     mesh_obj = target_obj
+    detected_polys = None
     if mesh_obj is None or mesh_obj.type != "MESH":
         act = getattr(context, "active_object", None)
         if act is not None and act.type == "MESH":
             mesh_obj = act
         else:
             try:
-                mesh_obj, _, _ = resolve_target_face_mesh_and_polys(context)
+                mesh_obj, detected_polys, _ = resolve_target_face_mesh_and_polys(context)
             except Exception:
                 mesh_obj = None
+
+    if face_yaw is None:
+        face_yaw = _detect_face_world_yaw(context, target_obj=mesh_obj, polys=detected_polys)
+    rot_z = Matrix.Rotation(float(face_yaw), 4, "Z")
 
     # 1. 查找或创建太阳灯
     sun = None
@@ -346,8 +398,9 @@ def auto_bind_head_and_sun(context, target_obj=None, create_sun_if_missing=True)
         ld.energy = 2.0
         sun = bpy.data.objects.new(name="SDF_Sun", object_data=ld)
         scene.collection.objects.link(sun)
-        sun.location = (0.0, -2.5, 2.5)
-        sun.rotation_euler = (math.radians(55.0), 0.0, math.radians(-35.0))
+        sun_loc = rot_z @ Vector((0.0, -2.5, 2.5))
+        sun.location = (sun_loc.x, sun_loc.y, sun_loc.z)
+        sun.rotation_euler = (math.radians(55.0), 0.0, float(face_yaw) + math.radians(-35.0))
         sun_created = True
 
     # 2. Find head bone and create/reuse anti-tilt SDF_HeadRef empty
@@ -387,7 +440,7 @@ def auto_bind_head_and_sun(context, target_obj=None, create_sun_if_missing=True)
         bone_world = arm.matrix_world @ pb.matrix
         head_pos = bone_world.translation.copy()
 
-        head_empty.matrix_world = Matrix.Translation(head_pos)
+        head_empty.matrix_world = Matrix.Translation(head_pos) @ rot_z
         context.view_layer.update()
 
         con = head_empty.constraints.new(type="CHILD_OF")
@@ -410,10 +463,11 @@ def auto_bind_head_and_sun(context, target_obj=None, create_sun_if_missing=True)
         head_pos = Vector((cx, cy, z_bot + (z_top - z_bot) * 0.85))
         head_empty.parent = mesh_obj
         head_empty.matrix_parent_inverse = mesh_obj.matrix_world.inverted_safe()
-        head_empty.matrix_world = Matrix.Translation(head_pos)
+        head_empty.matrix_world = Matrix.Translation(head_pos) @ rot_z
         context.view_layer.update()
         bind_desc = f"object '{mesh_obj.name}'"
     else:
+        head_empty.matrix_world = Matrix.Translation(head_empty.matrix_world.translation) @ rot_z
         bind_desc = "standalone empty (no armature found)"
 
     # 3. 回填场景面板字段
@@ -460,8 +514,8 @@ def _sync_split_face_subslots_material(obj_name, mat_name, polys, sun, head, uv_
 
 
 
-def _apply_baked_sdf_to_scene(rel_png, obj_name=None, mat_name=None, uv_layer_name="UVMap", is_preview=False, polys=None):
-    """烘焙完成后自动挂载贴图、强制刷新像素、补齐头骨与太阳光绑定、同步拆脸子槽材质、设置正确 UV 层并更新驱动器。"""
+def _apply_baked_sdf_to_scene(rel_png, obj_name=None, mat_name=None, uv_layer_name="UVMap", is_preview=False, polys=None, face=None):
+    """烘焙完成后自动挂载贴图、强制刷新像素、补齐头骨与太阳光绑定（含非 -Y 朝向自动校准）、同步拆脸子槽材质、设置正确 UV 层并更新驱动器。"""
     from . import ensure_face_sdf_group, _scene_sun, get_sdf_texture_items, load_sdf_texture, _sync_face_ng_channel_mode, bind_face_sdf_drivers
 
     scene = bpy.context.scene
@@ -495,11 +549,20 @@ def _apply_baked_sdf_to_scene(rel_png, obj_name=None, mat_name=None, uv_layer_na
             if o.type == "EMPTY" and (o.name in ("SDF_HeadRef", "SDF_头部参考", "空物体", "空物体.001", "head_ref", "Face_Ref") or "SDF参考" in o.name or "HeadRef" in o.name or "头" in o.name):
                 head = o
                 break
-    # 烘焙完成后若太阳灯或头部参考仍缺失，自动一键顺手绑定！
-    if sun is None or head is None:
+    target_o = bpy.data.objects.get(obj_name) if obj_name else None
+    face_yaw = _detect_face_world_yaw(bpy.context, target_obj=target_o, face=face, polys=polys) if (face is not None or target_o is not None) else None
+    need_rebind_yaw = False
+    if head is not None and face_yaw is not None and head.name in ("SDF_HeadRef", "SDF_头部参考"):
+        has_anim = bool(head.animation_data and head.animation_data.action)
+        if not has_anim:
+            cur_z = float(head.matrix_world.to_euler().z)
+            diff_z = abs((cur_z - face_yaw + math.pi) % (2.0 * math.pi) - math.pi)
+            if diff_z > math.radians(15.0):
+                need_rebind_yaw = True
+    # 烘焙完成后若太阳灯或头部参考缺失，或旧 SDF_HeadRef 与角色真实朝向不符，自动校准绑定！
+    if sun is None or head is None or need_rebind_yaw:
         try:
-            target_o = bpy.data.objects.get(obj_name) if obj_name else None
-            sun, head, _ = auto_bind_head_and_sun(bpy.context, target_obj=target_o, create_sun_if_missing=True)
+            sun, head, _ = auto_bind_head_and_sun(bpy.context, target_obj=target_o, create_sun_if_missing=True, face_yaw=face_yaw)
         except Exception as e:
             print("[一键烘焙] 自动补绑头骨/太阳光跳过:", e)
 
@@ -788,6 +851,9 @@ def _poll_bg_bake():
                 elif chk.get("ok"):
                     check_note = f"（渲染自检通过，间距={chk['actual_gap']:.3f}）"
                     check_short = f"自检通过 (gap={chk['actual_gap']:.3f})"
+                elif chk.get("warning"):
+                    check_note = f"（⚠ 渲染自检告警：{chk['warning']}）"
+                    check_short = f"⚠ 自检异常: {chk['warning']}"
 
         if job.get("pass_idx", 1) == 2 and job.get("auto_dy") is not None:
             check_note = f"（已渲染自检自动校位：倒三角 Y={job['auto_dy']*100:+.1f}%）"
@@ -801,6 +867,7 @@ def _poll_bg_bake():
                 uv_layer_name=job.get("uv_name", "UVMap"),
                 is_preview=is_prev,
                 polys=job.get("polys"),
+                face=job.get("face"),
             )
         except Exception as e:
             print("[一键烘焙] 挂载贴图异常:", e)
@@ -881,7 +948,7 @@ def bake_character_sdf_sync(context, char_name="", category="其他角色", reso
             proj, meta = build_sdf_project_auto(face, os.path.splitext(out_png)[0], resolution=int(resolution), obj=obj, tweaks=tw)
             _run_bake_core(proj, face.projected, uvs, out_png, out_json, output_mode=fmt)
 
-    _apply_baked_sdf_to_scene(rel_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, polys=polys)
+    _apply_baked_sdf_to_scene(rel_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, polys=polys, face=face)
     return out_png, out_json, {
         **meta,
         "obj": obj.name,
@@ -1027,7 +1094,7 @@ class AFSB_OT_quick_preview_bake_sdf(bpy.types.Operator):
         if bpy.app.background:
             try:
                 _run_bake_core(proj, face.projected, uvs, out_png, out_json, output_mode=fmt)
-                _apply_baked_sdf_to_scene(out_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, is_preview=True, polys=polys)
+                _apply_baked_sdf_to_scene(out_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, is_preview=True, polys=polys, face=face)
                 _update_last_bake_info(out_png, out_png, obj.name, slots_text, len(polys), uv_name, auto_sdf_uv, 512, True, time.perf_counter() - t0, "512px Quick Preview (temp)")
                 self.report({"INFO"}, f"512px preview applied: {out_png}")
                 return {"FINISHED"}
@@ -1136,7 +1203,10 @@ class AFSB_OT_auto_bake_face_sdf(bpy.types.Operator):
                         chk_short = f"Auto-adjusted (Y={dy*100:+.1f}%)"
                     elif chk.get("ok"):
                         chk_short = f"Self-check OK (gap={chk['actual_gap']:.3f})"
-                _apply_baked_sdf_to_scene(rel_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, polys=polys)
+                    elif chk.get("warning"):
+                        chk_tag = f" [Self-Check Warning: {chk['warning']}]"
+                        chk_short = f"Self-check warning: {chk['warning']}"
+                _apply_baked_sdf_to_scene(rel_png, obj.name, mat.name if mat else None, uv_layer_name=uv_name, polys=polys, face=face)
                 _update_last_bake_info(out_png, rel_png, obj.name, slots_text, len(polys), uv_name, auto_sdf_uv, res, False, time.perf_counter() - t0, chk_short)
                 tag_uv = " [Auto SDF_UV]" if auto_sdf_uv else ""
                 fmt_lbl = "Grayscale" if fmt == "GRAYSCALE" else "Dual-RGB"

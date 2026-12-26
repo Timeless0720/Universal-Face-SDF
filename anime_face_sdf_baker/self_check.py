@@ -386,6 +386,66 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
         ny_nose = float(meta["ny"])
         mouth_y = float(meta["mouth_y"])
 
+        # === 硬性健康校验 1：整脸有效像素覆盖率 & 单/双通道左右梯度单调性（拦截侧脸/错位/翻面/坏UV） ===
+        scale_area = (res / 256.0) ** 2
+        if int(face_mask.sum()) < int(250 * scale_area):
+            return {
+                "ok": False,
+                "reason": "low_face_coverage",
+                "warning": "正脸有效 SDF 像素过少",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
+
+        is_single_ch = float(np.percentile(np.abs(sdf_r[face_mask] - sdf_g[face_mask]), 95)) < 0.03
+        l_core = face_mask & (NX > 0.14) & (NX < 0.44) & (NY > mouth_y) & (NY < 0.75)
+        r_core = face_mask & (NX > 0.56) & (NX < 0.86) & (NY > mouth_y) & (NY < 0.75)
+        l_cnt, r_cnt = int(l_core.sum()), int(r_core.sum())
+        if l_cnt < int(35 * scale_area) or r_cnt < int(35 * scale_area):
+            return {
+                "ok": False,
+                "reason": "incomplete_face_coverage",
+                "warning": "正脸左右覆盖不完整（请检查朝向或UV）",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
+        sym_cov_ratio = min(l_cnt, r_cnt) / float(max(l_cnt, r_cnt))
+        if sym_cov_ratio < 0.55:
+            return {
+                "ok": False,
+                "reason": "asymmetric_face_coverage",
+                "warning": "正脸左右覆盖严重不对称（可能烘焙偏移）",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
+
+        r_l_med = float(np.median(sdf_r[l_core]))
+        r_r_med = float(np.median(sdf_r[r_core]))
+        if not (r_l_med < 0.46 and r_r_med > 0.54 and (r_r_med - r_l_med) >= 0.22):
+            return {
+                "ok": False,
+                "reason": "invalid_ltr_gradient",
+                "warning": f"正脸梯度异常 (L={r_l_med:.2f}, R={r_r_med:.2f})",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
+        if not is_single_ch:
+            g_l_med = float(np.median(sdf_g[l_core]))
+            g_r_med = float(np.median(sdf_g[r_core]))
+            if not (g_l_med > 0.54 and g_r_med < 0.46 and (g_l_med - g_r_med) >= 0.22):
+                return {
+                    "ok": False,
+                    "reason": "invalid_rtl_gradient",
+                    "warning": f"双通道反向梯度异常 (L={g_l_med:.2f}, R={g_r_med:.2f})",
+                    "sec": round(time.perf_counter() - t0, 2),
+                }
+        else:
+            # 单通道灰度：右半核心区不应出现大面积异常暗洞（如侧脸映射导致的眼窝/背景黑块）
+            r_dark_ratio = float((sdf_r[r_core] < 0.30).mean())
+            if r_dark_ratio > 0.12:
+                return {
+                    "ok": False,
+                    "reason": "right_face_dark_artifact",
+                    "warning": f"右脸灰度异常暗区占比过高 ({r_dark_ratio*100:.0f}%)",
+                    "sec": round(time.perf_counter() - t0, 2),
+                }
+
         eye_band = eye_mask & (NY > ny_nose + 0.015) & (NY < 0.78) & (NX > 0.08) & (NX < 0.92)
         left_eye = eye_band & (NX < 0.48)
         right_eye = eye_band & (NX > 0.52)
@@ -449,6 +509,9 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
         le = _extend_painted_eyeline(_eye_stats(left_eye), True)
         re = _extend_painted_eyeline(_eye_stats(right_eye), False)
 
+        min_blob_area = max(18, int(20 * scale_area))
+        max_blob_area = int(1400 * scale_area)
+
         def _find_tri_blob(sdf_ch, side_left, eye_st):
             if eye_st is None:
                 return None
@@ -458,8 +521,9 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                 return None
             for thr in (0.365, 0.385, 0.41):
                 lit_in_dark = face_mask & (sdf_ch > thr) & dark_half_x & (NY > mouth_y + 0.01) & (NY < eye_st["bot_ny"] + 0.045)
+                best_cand = None
                 for area, cy, cx in _connected_components_mask(lit_in_dark):
-                    if area < 12:
+                    if area < min_blob_area or area > max_blob_area:
                         continue
                     xs_n = nx_grid[cx]
                     ys_n = ny_grid[cy]
@@ -467,19 +531,39 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                         continue
                     if (not side_left) and float(xs_n.min()) < 0.525:
                         continue
-                    tri_cx = float(np.median(xs_n))
-                    if abs(tri_cx - eye_st["cx"]) > 0.14:
+                    tri_w = float(xs_n.max() - xs_n.min())
+                    tri_h_det = float(ys_n.max() - ys_n.min())
+                    if tri_w < 0.032 or tri_w > 0.30 or tri_h_det < 0.022 or tri_h_det > 0.22:
                         continue
-                    return {
+                    tri_cx = float(np.median(xs_n))
+                    dist_cx = abs(tri_cx - eye_st["cx"])
+                    if dist_cx > 0.14:
+                        continue
+                    cand = {
                         "area": area,
                         "top_ny": float(np.percentile(ys_n, 97)),
                         "bot_ny": float(np.percentile(ys_n, 3)),
                         "cx": tri_cx,
+                        "dist_cx": dist_cx,
                     }
+                    if best_cand is None or dist_cx < best_cand["dist_cx"]:
+                        best_cand = cand
+                if best_cand is not None:
+                    return best_cand
             return None
 
-        lt = _find_tri_blob(sdf_r, True, le) or _find_tri_blob(sdf_g, True, le)
-        rt = _find_tri_blob(sdf_g, False, re) or _find_tri_blob(sdf_r, False, re)
+        lt = _find_tri_blob(sdf_r, True, le)
+        rt = None if is_single_ch else _find_tri_blob(sdf_g, False, re)
+
+        # === 硬性健康校验 2：双通道必须左右对称同时检出；单通道左脸必须检出 ===
+        if not is_single_ch:
+            if (le is not None and re is not None) and ((lt is None) != (rt is None)):
+                return {
+                    "ok": False,
+                    "reason": "one_sided_tri_detected",
+                    "warning": "仅单侧检测到眼角倒三角（可能烘焙错位）",
+                    "sec": round(time.perf_counter() - t0, 2),
+                }
 
         gaps, eye_bots, tri_tops = [], [], []
         for e_st, t_st in ((le, lt), (re, rt)):
@@ -489,7 +573,19 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                 gaps.append(e_st["bot_ny"] - t_st["top_ny"])
 
         if not gaps:
-            return {"ok": False, "reason": "no_eye_or_tri_detected", "sec": round(time.perf_counter() - t0, 2)}
+            return {
+                "ok": False,
+                "reason": "no_eye_or_tri_detected",
+                "warning": "未检测到有效眼角倒三角",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
+        if len(gaps) == 2 and abs(gaps[0] - gaps[1]) > 0.045:
+            return {
+                "ok": False,
+                "reason": "asymmetric_tri_gap",
+                "warning": f"左右倒三角高度严重不对称 ({gaps[0]:.3f} vs {gaps[1]:.3f})",
+                "sec": round(time.perf_counter() - t0, 2),
+            }
 
         vis_eye_bot = float(np.mean(eye_bots))
         vis_tri_top = float(np.mean(tri_tops))

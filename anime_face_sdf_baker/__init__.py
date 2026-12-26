@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 
 from . import translations
+from .translations import tr
 from . import sdf_engine
 from . import face_detect
 from . import self_check
@@ -692,10 +693,10 @@ def apply_sdf_shader_to_material(mat, sdf_ng, shadow_tint=(0.78, 0.66, 0.69, 1.0
     if grp is None or grp.type != "GROUP":
         grp = nodes.new("ShaderNodeGroup")
         grp.name = "AFSB_FaceSDFGroup"
-        grp.label = "Anime Face SDF"
-        grp.width = 220
+        grp.label = tr("Anime Face SDF", "动画面部 SDF")
+        grp.width = 240
     grp.node_tree = sdf_ng
-    grp.location = (out_node.location.x - 420, out_node.location.y + 220)
+    grp.location = (out_node.location.x - 520, out_node.location.y + 220)
     for sname in ("Shadow Tint", "暗面色调"):
         if sname in grp.inputs and not grp.inputs[sname].is_linked:
             grp.inputs[sname].default_value = shadow_tint
@@ -706,16 +707,16 @@ def apply_sdf_shader_to_material(mat, sdf_ng, shadow_tint=(0.78, 0.66, 0.69, 1.0
         if tex_node is None or tex_node.type != "TEX_IMAGE":
             tex_node = nodes.new("ShaderNodeTexImage")
             tex_node.name = "AFSB_FaceBaseTex"
-            tex_node.label = "Face Base Texture"
+            tex_node.label = tr("Face Base Texture", "角色基础色贴图")
         tex_node.image = base_img
-        tex_node.location = (grp.location.x - 320, grp.location.y + 40)
+        tex_node.location = (grp.location.x - 340, grp.location.y + 40)
         uv_base = nodes.get("AFSB_BaseUV")
         if uv_base is None or uv_base.type != "UVMAP":
             uv_base = nodes.new("ShaderNodeUVMap")
             uv_base.name = "AFSB_BaseUV"
-            uv_base.label = "Original Face UV"
+            uv_base.label = tr("Original Face UV", "原始面部 UV")
         uv_base.uv_map = base_uv_name or "UVMap"
-        uv_base.location = (tex_node.location.x - 220, tex_node.location.y - 40)
+        uv_base.location = (tex_node.location.x - 240, tex_node.location.y - 40)
         links.new(uv_base.outputs["UV"], tex_node.inputs["Vector"])
         if base_sock:
             links.new(tex_node.outputs["Color"], base_sock)
@@ -726,8 +727,8 @@ def apply_sdf_shader_to_material(mat, sdf_ng, shadow_tint=(0.78, 0.66, 0.69, 1.0
     if emit is None or emit.type != "EMISSION":
         emit = nodes.new("ShaderNodeEmission")
         emit.name = "AFSB_FaceEmission"
-        emit.label = "Anime Face SDF Output"
-    emit.location = (out_node.location.x - 180, out_node.location.y + 220)
+        emit.label = tr("Anime Face SDF Output", "自发光输出")
+    emit.location = (out_node.location.x - 220, out_node.location.y + 220)
     emit.inputs["Strength"].default_value = 1.0
 
     links.new(grp.outputs["Result"], emit.inputs["Color"])
