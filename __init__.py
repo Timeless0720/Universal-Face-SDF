@@ -12,6 +12,7 @@ import bpy
 import numpy as np
 
 from . import translations
+from .translations import tr
 from . import sdf_engine
 from . import face_detect
 from . import self_check
