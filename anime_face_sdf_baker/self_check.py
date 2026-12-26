@@ -387,12 +387,13 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
         mouth_y = float(meta["mouth_y"])
 
         # === 硬性健康校验 1：整脸有效像素覆盖率 & 单/双通道左右梯度单调性（拦截侧脸/错位/翻面/坏UV） ===
+        from .translations import tr
         scale_area = (res / 256.0) ** 2
         if int(face_mask.sum()) < int(250 * scale_area):
             return {
                 "ok": False,
                 "reason": "low_face_coverage",
-                "warning": "正脸有效 SDF 像素过少",
+                "warning": tr("Too few valid face SDF pixels", "正脸有效 SDF 像素过少"),
                 "sec": round(time.perf_counter() - t0, 2),
             }
 
@@ -404,7 +405,7 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
             return {
                 "ok": False,
                 "reason": "incomplete_face_coverage",
-                "warning": "正脸左右覆盖不完整（请检查朝向或UV）",
+                "warning": tr("Incomplete front face coverage (check facing or UV)", "正脸左右覆盖不完整（请检查朝向或UV）"),
                 "sec": round(time.perf_counter() - t0, 2),
             }
         sym_cov_ratio = min(l_cnt, r_cnt) / float(max(l_cnt, r_cnt))
@@ -412,7 +413,7 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
             return {
                 "ok": False,
                 "reason": "asymmetric_face_coverage",
-                "warning": "正脸左右覆盖严重不对称（可能烘焙偏移）",
+                "warning": tr("Severely asymmetric face coverage (possible bake offset)", "正脸左右覆盖严重不对称（可能烘焙偏移）"),
                 "sec": round(time.perf_counter() - t0, 2),
             }
 
@@ -422,7 +423,10 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
             return {
                 "ok": False,
                 "reason": "invalid_ltr_gradient",
-                "warning": f"正脸梯度异常 (L={r_l_med:.2f}, R={r_r_med:.2f})",
+                "warning": tr(
+                    f"Abnormal face gradient (L={r_l_med:.2f}, R={r_r_med:.2f})",
+                    f"正脸梯度异常 (L={r_l_med:.2f}, R={r_r_med:.2f})",
+                ),
                 "sec": round(time.perf_counter() - t0, 2),
             }
         if not is_single_ch:
@@ -432,7 +436,10 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                 return {
                     "ok": False,
                     "reason": "invalid_rtl_gradient",
-                    "warning": f"双通道反向梯度异常 (L={g_l_med:.2f}, R={g_r_med:.2f})",
+                    "warning": tr(
+                        f"Abnormal dual-channel reverse gradient (L={g_l_med:.2f}, R={g_r_med:.2f})",
+                        f"双通道反向梯度异常 (L={g_l_med:.2f}, R={g_r_med:.2f})",
+                    ),
                     "sec": round(time.perf_counter() - t0, 2),
                 }
         else:
@@ -442,7 +449,10 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                 return {
                     "ok": False,
                     "reason": "right_face_dark_artifact",
-                    "warning": f"右脸灰度异常暗区占比过高 ({r_dark_ratio*100:.0f}%)",
+                    "warning": tr(
+                        f"Excessive dark artifact on right cheek ({r_dark_ratio*100:.0f}%)",
+                        f"右脸灰度异常暗区占比过高 ({r_dark_ratio*100:.0f}%)",
+                    ),
                     "sec": round(time.perf_counter() - t0, 2),
                 }
 
@@ -561,7 +571,7 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
                 return {
                     "ok": False,
                     "reason": "one_sided_tri_detected",
-                    "warning": "仅单侧检测到眼角倒三角（可能烘焙错位）",
+                    "warning": tr("Eye triangle detected on only one side (possible misalignment)", "仅单侧检测到眼角倒三角（可能烘焙错位）"),
                     "sec": round(time.perf_counter() - t0, 2),
                 }
 
@@ -576,14 +586,17 @@ def run_render_self_check(obj, sel_polys, face, sdf_png, sdf_uv_name, meta, res=
             return {
                 "ok": False,
                 "reason": "no_eye_or_tri_detected",
-                "warning": "未检测到有效眼角倒三角",
+                "warning": tr("No valid under-eye triangle detected", "未检测到有效眼角倒三角"),
                 "sec": round(time.perf_counter() - t0, 2),
             }
         if len(gaps) == 2 and abs(gaps[0] - gaps[1]) > 0.045:
             return {
                 "ok": False,
                 "reason": "asymmetric_tri_gap",
-                "warning": f"左右倒三角高度严重不对称 ({gaps[0]:.3f} vs {gaps[1]:.3f})",
+                "warning": tr(
+                    f"Asymmetric left/right eye triangles ({gaps[0]:.3f} vs {gaps[1]:.3f})",
+                    f"左右倒三角高度严重不对称 ({gaps[0]:.3f} vs {gaps[1]:.3f})",
+                ),
                 "sec": round(time.perf_counter() - t0, 2),
             }
 

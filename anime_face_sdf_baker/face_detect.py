@@ -12,6 +12,7 @@ import numpy as np
 from mathutils import Vector
 
 from . import sdf_engine
+from .translations import tr
 
 
 def _get_sdf_engine():
@@ -377,7 +378,7 @@ def resolve_target_face_mesh_and_polys(context):
                 _, obj, si, mat = best
                 polys, _ = _collect_merged_face_polys(obj, si)
                 return obj, polys, mat
-            raise RuntimeError("请先选中包含角色脸部的网格物体")
+            raise RuntimeError(tr("Please select a mesh object containing a character face", "请先选中包含角色脸部的网格物体"))
 
     # 1. Edit mode with selected faces -> honor user's explicit selection!
     if obj.mode == "EDIT":
@@ -423,9 +424,10 @@ def resolve_target_face_mesh_and_polys(context):
         mat = obj.data.materials[0] if obj.data.materials else None
         return obj, list(range(len(obj.data.polygons))), mat
 
-    raise RuntimeError(
-        f"未能在「{obj.name}」自动识别面部材质槽，请在材质列表选中脸部材质，或在编辑模式框选脸部面后再点击烘焙"
-    )
+    raise RuntimeError(tr(
+        f"Could not auto-detect face material slot on '{obj.name}'. Select the face material slot or select face polygons in Edit Mode, then retry.",
+        f"未能在「{obj.name}」自动识别面部材质槽，请在材质列表选中脸部材质，或在编辑模式框选脸部面后再点击烘焙",
+    ))
 
 
 def _detect_overlapping_mirror_uv(face, uvs):
@@ -636,7 +638,7 @@ def extract_face_data_safe(obj, sel_polys, output_mode="DUAL", read_only=False):
     eng = _get_sdf_engine()
     uv_l = obj.data.uv_layers.get("UVMap") or obj.data.uv_layers.active
     if uv_l is None:
-        raise RuntimeError(f"物体「{obj.name}」没有 UV 层")
+        raise RuntimeError(tr(f"Object '{obj.name}' has no UV layer", f"物体「{obj.name}」没有 UV 层"))
     uv_name = uv_l.name
 
     prev_mode = obj.mode
@@ -1460,7 +1462,7 @@ def build_sdf_project_auto(face, out_base, resolution=2048, obj=None, tweaks=Non
 def _sanitize_name(name):
     bad = '<>:"/\\|?*'
     s = "".join("_" if c in bad else c for c in name).strip(" ._-")
-    return s or "角色"
+    return s or tr("Character", "角色")
 
 
 def _infer_char_name(obj, mat):
@@ -1474,5 +1476,5 @@ def _infer_char_name(obj, mat):
             return _sanitize_name(raw[:24])
     if mat and "｜" in mat.name:
         return _sanitize_name(mat.name.split("｜")[0][:24])
-    return "新角色"
+    return tr("NewCharacter", "新角色")
 

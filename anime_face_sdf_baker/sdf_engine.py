@@ -50,7 +50,11 @@ def extract_face_geometry(obj, uv_layer_name, selected_polys):
     mesh = obj.data
     uv_layer = mesh.uv_layers.get(uv_layer_name) or mesh.uv_layers.active
     if uv_layer is None:
-        raise RuntimeError(f"物体「{obj.name}」没有可用的 UV 层")
+        try:
+            from .translations import tr
+            raise RuntimeError(tr(f"Object '{obj.name}' has no usable UV layer", f"物体「{obj.name}」没有可用的 UV 层"))
+        except ImportError:
+            raise RuntimeError(f"Object '{obj.name}' has no usable UV layer")
     uv_data = uv_layer.data
 
     mw = obj.matrix_world
@@ -92,7 +96,11 @@ def extract_face_geometry(obj, uv_layer_name, selected_polys):
             tri_uv.append((local_uv[0], local_uv[k], local_uv[k + 1]))
 
     if not tri_vi:
-        raise RuntimeError("所选脸部区域没有有效多边形")
+        try:
+            from .translations import tr
+            raise RuntimeError(tr("No valid polygons in selected face region", "所选脸部区域没有有效多边形"))
+        except ImportError:
+            raise RuntimeError("No valid polygons in selected face region")
 
     verts_arr = np.asarray(verts_w, dtype=np.float64)
     tris_arr = np.asarray(tri_vi, dtype=np.int32)

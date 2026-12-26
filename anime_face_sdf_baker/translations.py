@@ -104,6 +104,19 @@ _ZH_TRANSLATIONS = {
     ("*", "512px Quick Preview Bake"): "512px 极速预览烘焙",
     ("*", "Auto-Bake Face SDF"): "一键烘焙专属 SDF",
     ("*", "(No SDF textures yet — click One-Click Bake)"): "(暂无贴图 — 请点击下方一键烘焙)",
+
+    # Background Bake Stages
+    ("*", "Initializing NumPy SDF engine..."): "初始化纯 NumPy SDF 引擎...",
+    ("*", "1/6 Projecting 3D face depth"): "1/6 投影 3D 面部深度",
+    ("*", "2/6 Compiling 13-frame SDF (Grayscale)"): "2/6 编译 13 帧 SDF 距离场 (灰度极速)",
+    ("*", "2/6 Compiling 13-frame SDF (Dual-RGB)"): "2/6 编译 13 帧 SDF 距离场 (双通道)",
+    ("*", "3/6 Smoothing SDF transitions"): "3/6 平滑 SDF 过渡场",
+    ("*", "4/6 Baking SDF pixels to UV"): "4/6 烘焙像素至 UV 贴图",
+    ("*", "5/6 Inpainting seams & padding edges"): "5/6 嘴洞补齐与边缘外扩",
+    ("*", "6/6 Writing 16-bit lossless PNG"): "6/6 导出 16-bit 无损 PNG",
+    ("*", "Bake complete"): "烘焙完成",
+    ("*", "Starting background bake..."): "正在启动后台烘焙...",
+    ("*", "Starting 512px preview bake..."): "正在启动 512px 预览烘焙...",
 }
 
 TRANSLATIONS_DICT = {

@@ -387,17 +387,19 @@ def ensure_sdf_decoder_group():
     links.new(n_in.outputs["SDF Color"], sep.inputs["Color"])
     links.new(n_in.outputs["Light Dir X"], gt_dir.inputs[0])
 
-    # In single-channel mode, force R channel (with UV already mirrored by SDF_UVMirror)
+    # In dual-channel mode: Light Dir X > 0 (right light) -> Red (left dark, right lit);
+    # Light Dir X <= 0 (left light) -> Green (left lit, right dark).
+    # In single-channel mode: force Fac=1 -> always read Red (with UV mirrored by SDF_UVMirror).
     sel_fac = nodes.new("ShaderNodeMath")
-    sel_fac.operation = "SUBTRACT"
+    sel_fac.operation = "MAXIMUM"
     sel_fac.use_clamp = True
     sel_fac.location = (-580, 20)
     links.new(gt_dir.outputs[0], sel_fac.inputs[0])
     links.new(n_in.outputs["Single-Channel Mode"], sel_fac.inputs[1])
 
     links.new(sel_fac.outputs[0], sel_ch.inputs[0])
-    links.new(sep.outputs["Red"], sel_ch.inputs[2])
-    links.new(sep.outputs["Green"], sel_ch.inputs[3])
+    links.new(sep.outputs["Green"], sel_ch.inputs[2])
+    links.new(sep.outputs["Red"], sel_ch.inputs[3])
 
     links.new(n_in.outputs["Light Progress"], add_off.inputs[0])
     links.new(n_in.outputs["Shadow Offset"], add_off.inputs[1])
@@ -604,11 +606,16 @@ def _sync_face_ng_channel_mode(ng, img):
     dec = ng.nodes.get("SDF_DualDecode") or ng.nodes.get("SDF_双通道解码")
     if dec is None:
         return is_single
+    # Ensure existing .blend files automatically hot-upgrade decoder & UV mirror node trees
+    if dec.node_tree and dec.node_tree.name == SDF_DECODER_NAME:
+        dec.node_tree = ensure_sdf_decoder_group()
     for sname in ("Single-Channel Mode", "单通道模式"):
         if sname in dec.inputs:
             dec.inputs[sname].default_value = 1.0 if is_single else 0.0
     uv_mir = ng.nodes.get("SDF_UVMirror") or ng.nodes.get("SDF_UV镜像")
     if uv_mir:
+        if uv_mir.node_tree and uv_mir.node_tree.name == SDF_UV_MIRROR_NAME:
+            uv_mir.node_tree = ensure_sdf_uv_mirror_group()
         for sname in ("Single-Channel Mirror", "单通道镜像"):
             if sname in uv_mir.inputs:
                 uv_mir.inputs[sname].default_value = 1.0 if is_single else 0.0

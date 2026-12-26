@@ -201,7 +201,7 @@ def _run_bake_core(proj, projected, uvs, out_png, out_json, progress_path=None, 
       - 'GRAYSCALE': 16-bit 通用单通道灰度 SDF（R=G=B，全画布平滑外扩，速度翻倍，推荐对外分享）
       - 'DUAL':      16-bit 双通道彩色 SDF（R=LTR, G=RTL, B=覆盖率）
     """
-    _write_bake_progress(progress_path, 0.05, "初始化纯 NumPy SDF 引擎...")
+    _write_bake_progress(progress_path, 0.05, "Initializing NumPy SDF engine...")
     eng = _get_sdf_engine()
 
     size = int(proj["settings"]["resolution"])
@@ -212,11 +212,11 @@ def _run_bake_core(proj, projected, uvs, out_png, out_json, progress_path=None, 
     os.makedirs(os.path.dirname(os.path.abspath(out_png)), exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(out_json)), exist_ok=True)
 
-    _write_bake_progress(progress_path, 0.12, "1/6 投影 3D 面部深度")
+    _write_bake_progress(progress_path, 0.12, "1/6 Projecting 3D face depth")
     depth = eng.project_face_depth(projected, size)
     valid_dom = np.isfinite(depth)
 
-    _write_bake_progress(progress_path, 0.28, "2/6 编译 13 帧 SDF 距离场" + (" (灰度极速)" if is_gray else " (双通道)"))
+    _write_bake_progress(progress_path, 0.28, "2/6 Compiling 13-frame SDF (Grayscale)" if is_gray else "2/6 Compiling 13-frame SDF (Dual-RGB)")
     ltr_frames = proj["sweeps"][eng.LTR]
     thr_ltr = eng.compile_sweep_threshold(ltr_frames, eng.LTR, size, valid_domain=valid_dom)
     thr_rtl = None
@@ -224,16 +224,16 @@ def _run_bake_core(proj, projected, uvs, out_png, out_json, progress_path=None, 
         rtl_frames = proj["sweeps"][eng.RTL]
         thr_rtl = eng.compile_sweep_threshold(rtl_frames, eng.RTL, size, valid_domain=valid_dom)
 
-    _write_bake_progress(progress_path, 0.56, "3/6 平滑 SDF 过渡场")
+    _write_bake_progress(progress_path, 0.56, "3/6 Smoothing SDF transitions")
     sigma = smooth_base * (size / 1024.0)
     thr_ltr = eng.gaussian_smooth_2d(thr_ltr, sigma)
     if thr_rtl is not None:
         thr_rtl = eng.gaussian_smooth_2d(thr_rtl, sigma)
 
-    _write_bake_progress(progress_path, 0.72, "4/6 烘焙像素至 UV 贴图")
+    _write_bake_progress(progress_path, 0.72, "4/6 Baking SDF pixels to UV")
     image = eng.bake_to_uv(thr_ltr, thr_rtl, uvs, projected, size)
 
-    _write_bake_progress(progress_path, 0.88, "5/6 嘴洞补齐与边缘外扩")
+    _write_bake_progress(progress_path, 0.88, "5/6 Inpainting seams & padding edges")
     if is_gray:
         # 先精准填充嘴洞，再沿人脸轮廓做 pad_px 边缘外扩 + 干净纯黑背景（标准灰度 SDF 外观！）
         image = _close_small_holes_in_coverage_b(image, pad_px=0)
@@ -243,7 +243,7 @@ def _run_bake_core(proj, projected, uvs, out_png, out_json, progress_path=None, 
         image = eng.pad_uv_image(image, pad_px=pad_px, fill_bg_yellow=True)
         image = _close_small_holes_in_coverage_b(image, pad_px=pad_px)
 
-    _write_bake_progress(progress_path, 0.95, "6/6 导出 16-bit 无损 PNG")
+    _write_bake_progress(progress_path, 0.95, "6/6 Writing 16-bit lossless PNG")
     eng.save_png_16bit_rgb(out_png, image)
 
     try:
@@ -252,9 +252,9 @@ def _run_bake_core(proj, projected, uvs, out_png, out_json, progress_path=None, 
         with open(out_json, "w", encoding="utf-8") as jf:
             json.dump(proj_save, jf, ensure_ascii=False, indent=2)
     except Exception as e:
-        print("[一键烘焙] 写入 JSON 工程跳过:", e)
+        print("[AFSB] Skipped writing JSON project:", e)
 
-    _write_bake_progress(progress_path, 1.0, "烘焙完成")
+    _write_bake_progress(progress_path, 1.0, "Bake complete")
     return out_png, out_json
 
 
@@ -767,6 +767,7 @@ def _poll_bg_bake():
     global _active_job
     if _active_job is None:
         return None
+    from .translations import tr
     proc = _active_job["proc"]
     ret = proc.poll()
     if ret is None:
@@ -777,7 +778,8 @@ def _poll_bg_bake():
                 with open(ppath, "r", encoding="utf-8") as pf:
                     pd = json.load(pf)
                 _active_job["progress"] = float(pd.get("factor", _active_job.get("progress", 0.0)))
-                _active_job["stage"] = str(pd.get("stage", _active_job.get("stage", "")))
+                raw_stage = str(pd.get("stage", _active_job.get("stage", "")))
+                _active_job["stage"] = tr(raw_stage)
             except Exception:
                 pass
         for wm in bpy.data.window_managers:
@@ -805,6 +807,7 @@ def _poll_bg_bake():
     if ret == 0 and os.path.exists(job["out_png"]):
         check_note = ""
         check_short = ""
+        has_check_warn = False
         # Pass-1 完成后，如开启「烘焙后渲染自检校位」且未启用手动微调，自动静默渲染正脸自检并按需触发 Pass-2 重烘
         if job.get("auto_check") and job.get("pass_idx", 1) == 1:
             obj = bpy.data.objects.get(job.get("obj_name") or "")
@@ -813,7 +816,7 @@ def _poll_bg_bake():
             meta = job.get("meta")
             if obj is not None and face is not None and polys and meta:
                 chk = run_render_self_check(obj, polys, face, job["out_png"], job.get("uv_name", "UVMap"), meta)
-                print("[一键烘焙][渲染自检]", chk)
+                print("[AFSB][Self-Check]", chk)
                 if chk.get("ok") and chk.get("need_adjust"):
                     dy = float(chk["delta_y"])
                     tw2 = dict(job.get("tweaks") or {})
@@ -838,26 +841,45 @@ def _poll_bg_bake():
                             "log_path": lpath2,
                             "progress_path": ppath2,
                             "progress": 0.05,
-                            "stage": "自动校位精修重烘...",
+                            "stage": tr("Auto-calibrating & refining...", "自动校位精修重烘..."),
                             "pass_idx": 2,
                             "meta": meta2,
                             "tweaks": tw2,
                             "auto_dy": dy,
                         }
-                        print(f"[一键烘焙] 渲染自检检测到倒三角偏差（gap={chk['actual_gap']:.3f}），已自动按 Y={dy*100:+.1f}% 启动精修重烘")
+                        print(f"[AFSB] Self-check detected gap={chk['actual_gap']:.3f}, refining with Y={dy*100:+.1f}%")
                         return 0.5
                     except Exception as e:
-                        print("[一键烘焙] 自动重烘构建异常，保留首版结果:", e)
+                        print("[AFSB] Auto-refine skipped:", e)
                 elif chk.get("ok"):
-                    check_note = f"（渲染自检通过，间距={chk['actual_gap']:.3f}）"
-                    check_short = f"自检通过 (gap={chk['actual_gap']:.3f})"
+                    check_note = tr(
+                        f" (Self-check OK, gap={chk['actual_gap']:.3f})",
+                        f"（渲染自检通过，间距={chk['actual_gap']:.3f}）",
+                    )
+                    check_short = tr(
+                        f"Self-check OK (gap={chk['actual_gap']:.3f})",
+                        f"自检通过 (gap={chk['actual_gap']:.3f})",
+                    )
                 elif chk.get("warning"):
-                    check_note = f"（⚠ 渲染自检告警：{chk['warning']}）"
-                    check_short = f"⚠ 自检异常: {chk['warning']}"
+                    has_check_warn = True
+                    check_note = tr(
+                        f" (Warning: {chk['warning']})",
+                        f"（⚠ 渲染自检告警：{chk['warning']}）",
+                    )
+                    check_short = tr(
+                        f"Warning: {chk['warning']}",
+                        f"⚠ 自检异常: {chk['warning']}",
+                    )
 
         if job.get("pass_idx", 1) == 2 and job.get("auto_dy") is not None:
-            check_note = f"（已渲染自检自动校位：倒三角 Y={job['auto_dy']*100:+.1f}%）"
-            check_short = f"已自动校位 (Y={job['auto_dy']*100:+.1f}%)"
+            check_note = tr(
+                f" (Auto-calibrated: Triangle Y={job['auto_dy']*100:+.1f}%)",
+                f"（已渲染自检自动校位：倒三角 Y={job['auto_dy']*100:+.1f}%）",
+            )
+            check_short = tr(
+                f"Auto-calibrated (Y={job['auto_dy']*100:+.1f}%)",
+                f"已自动校位 (Y={job['auto_dy']*100:+.1f}%)",
+            )
 
         is_prev = bool(job.get("is_preview", False))
         try:
@@ -870,7 +892,7 @@ def _poll_bg_bake():
                 face=job.get("face"),
             )
         except Exception as e:
-            print("[一键烘焙] 挂载贴图异常:", e)
+            print("[AFSB] Failed to apply baked texture:", e)
 
         _update_last_bake_info(
             out_png=job["out_png"],
@@ -883,47 +905,76 @@ def _poll_bg_bake():
             res=job.get("res", 2048),
             is_preview=is_prev,
             dt=dt,
-            check_text=check_short if not is_prev else "512px 极速预览（临时文件）",
+            check_text=check_short if not is_prev else tr("512px Quick Preview (temp)", "512px 极速预览（临时文件）"),
         )
 
-        extra = "（检测到重叠UV，已无损新建 SDF_UV 层）" if job.get("auto_sdf_uv") else ""
+        extra = tr(" (Created non-overlapping SDF_UV)", "（检测到重叠/偏心UV，已无损新建 SDF_UV 层）") if job.get("auto_sdf_uv") else ""
         if is_prev:
-            msg = f"极速预览已上脸（512px, {dt:.1f}秒）{extra}"
+            msg = tr(
+                f"512px preview applied ({dt:.1f}s){extra}",
+                f"极速预览已上脸（512px, {dt:.1f}秒）{extra}",
+            )
         else:
-            msg = f"专属 SDF 烘焙完成（{dt:.0f}秒）：{job['rel_png']}{extra}{check_note}"
-        print("[一键烘焙]", msg)
+            msg = tr(
+                f"SDF bake complete ({dt:.0f}s): {job['rel_png']}{extra}{check_note}",
+                f"专属 SDF 烘焙完成（{dt:.0f}秒）：{job['rel_png']}{extra}{check_note}",
+            )
+        print("[AFSB]", msg)
         def _popup(self, _ctx):
             self.layout.label(text=msg)
             if is_prev:
-                self.layout.label(text="请在 3D 视口转动太阳光检查，满意后再点正式烘焙 2048")
+                self.layout.label(text=tr(
+                    "Rotate the Sun light in 3D Viewport to inspect, then click One-Click Bake for full resolution",
+                    "请在 3D 视口转动太阳光检查，满意后再点正式一键烘焙",
+                ))
+            elif has_check_warn:
+                self.layout.label(text=tr(
+                    "Self-check flagged an anomaly — please inspect the baked map and face orientation",
+                    "自检发现异常，请检查烘焙缩略图与模型朝向",
+                ))
             else:
-                self.layout.label(text="已自动加载贴图并刷新侧栏成图缩略图")
+                self.layout.label(text=tr(
+                    "Texture applied automatically and thumbnail refreshed",
+                    "已自动加载贴图并刷新侧栏成图缩略图",
+                ))
         try:
-            bpy.context.window_manager.popup_menu(_popup, title="通用三渲二工具箱", icon="CHECKMARK")
+            bpy.context.window_manager.popup_menu(
+                _popup,
+                title=tr("Anime Face SDF Baker"),
+                icon="ERROR" if has_check_warn else "CHECKMARK",
+            )
         except Exception:
             pass
     else:
-        print("[一键烘焙] 失败:", err_log)
+        print("[AFSB] Bake failed:", err_log)
         def _popup_err(self, _ctx):
-            self.layout.label(text=f"烘焙失败 (code={ret})，请查看系统控制台")
+            self.layout.label(text=tr(
+                f"Bake failed (code={ret}). Check System Console for details.",
+                f"烘焙失败 (code={ret})，请查看系统控制台",
+            ))
         try:
-            bpy.context.window_manager.popup_menu(_popup_err, title="一键 SDF 烘焙失败", icon="ERROR")
+            bpy.context.window_manager.popup_menu(_popup_err, title=tr("SDF Bake Failed", "一键 SDF 烘焙失败"), icon="ERROR")
         except Exception:
             pass
     return None
 
 
-def bake_character_sdf_sync(context, char_name="", category="其他角色", resolution=2048, tweaks=None, auto_render_check=None, output_mode=None):
+def bake_character_sdf_sync(context, char_name="", category="", resolution=2048, tweaks=None, auto_render_check=None, output_mode=None):
     """同步烘焙入口（供后台无头测试或脚本调用），返回 (out_png, out_json, meta)。"""
     sdf_root, json_root, _ = _get_roots()
     obj, polys, mat = resolve_target_face_mesh_and_polys(context)
     stem = _sanitize_name(char_name) if char_name.strip() else _infer_char_name(obj, mat)
     if not stem.lower().endswith("sdf"):
-        stem = f"{stem}专用sdf"
+        stem = f"{stem}_sdf"
 
-    out_png = os.path.join(sdf_root, category, stem + ".png")
-    out_json = os.path.join(json_root, category, stem + ".sdfproject.json")
-    rel_png = f"{category}/{stem}.png"
+    if category:
+        out_png = os.path.join(sdf_root, category, stem + ".png")
+        out_json = os.path.join(json_root, category, stem + ".sdfproject.json")
+        rel_png = f"{category}/{stem}.png"
+    else:
+        out_png = os.path.join(sdf_root, stem + ".png")
+        out_json = os.path.join(json_root, stem + ".sdfproject.json")
+        rel_png = f"{stem}.png"
 
     sc = getattr(context, "scene", None)
     fmt = str(output_mode or getattr(sc, "afsb_bake_format", "DUAL")).upper()
